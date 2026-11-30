@@ -29,6 +29,9 @@
   /* Accent */
   --color-accent: #b08440;
   --color-accent-soft: #f3ebdd;
+
+  /* Status */
+  --color-danger: #b42318;
 }
 
 html {

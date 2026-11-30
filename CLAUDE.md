@@ -30,7 +30,8 @@ current milestone.
 | Build | Scope | Status |
 | ----- | ----- | ------ |
 | 01 | Application foundation: Next.js, Tailwind, app shell, sidebar, placeholder pages, conventions | Done |
-| Later | Auth + Supabase, coach registry, asset library, AI, approvals, Canva, Meta | Not started |
+| 02 | Supabase connection, email/password auth, route protection, migrations, `profiles` table with RLS | Done |
+| Later | Coach registry, asset library, AI, approvals, Canva, Meta | Not started |
 
 Update this table when a milestone lands.
 
@@ -39,7 +40,8 @@ Update this table when a milestone lands.
 - **Next.js 16** (App Router, `src/` directory, Turbopack, `cacheComponents` on)
 - **TypeScript** (strict)
 - **Tailwind CSS v4** (CSS-first config in `src/app/globals.css`, no `tailwind.config`)
-- Planned: Supabase (Postgres, Auth, RLS), Anthropic Claude API, Vercel,
+- **Supabase** (Postgres, Auth, RLS) via `@supabase/ssr` cookie sessions
+- Planned: Anthropic Claude API, Vercel,
   Cloudflare R2 or similar (to be evaluated), Canva Connect APIs (subject to
   feasibility), Meta Marketing API (read-only first)
 
@@ -64,25 +66,39 @@ src/
   app/
     layout.tsx            Root layout: fonts, global metadata
     globals.css           Tailwind import and design tokens (@theme)
+    (auth)/login/         Public sign-in page
     (app)/                Route group for the authenticated application
       layout.tsx          Wraps every section in <AppShell>
       <section>/page.tsx  One folder per navigation section
   components/
+    auth/                 Login form, user menu
     layout/               App shell, sidebar, page header
     ui/                   Reusable presentational components
     icons/                In-house SVG icons
   config/
     navigation.ts         Single source of truth for nav sections
+  lib/
+    auth/
+      dal.ts              Data Access Layer: getCurrentUser / requireUser (server-only)
+      actions.ts          signIn / signOut server actions
+      routes.ts           Public routes and safe post-login redirects
+    supabase/
+      server.ts           Client for server components and actions (server-only)
+      client.ts           Browser client (only when truly needed)
+      proxy.ts            Session refresh used by src/proxy.ts
+      env.ts              Public Supabase env vars
+  proxy.ts                Refreshes the session and redirects signed-out users
+supabase/
+  config.jsonc            Supabase CLI config (local stack only)
+  migrations/             SQL migrations, including RLS policies
 ```
 
 Add these folders when a milestone first needs them, not before:
 
-- `src/lib/` — framework-agnostic helpers, and clients such as `lib/supabase/`
-  and `lib/ai/` (server-only)
+- `src/lib/ai/` — server-only Claude client
 - `src/features/<domain>/` — domain logic, server actions and components for
   one domain (`coaches`, `assets`, `campaigns`, `approvals`…) when it outgrows
   its route folder
-- `supabase/migrations/` — SQL migrations, including RLS policies
 
 ## Coding conventions
 
@@ -105,6 +121,24 @@ Add these folders when a milestone first needs them, not before:
 - Keep the code plain. No abstractions for future features that do not exist
   yet.
 
+## Authentication
+
+- Email and password via Supabase Auth. There is no public sign-up: accounts
+  are created by an administrator in the Supabase dashboard, and public
+  sign-ups are turned off there.
+- `src/proxy.ts` refreshes the session cookie on every request. It sends
+  signed-out users to `/login?next=…` and signed-in users away from
+  `/login`. It is a convenience, **not** the security boundary.
+- **Verify identity close to the data.** Every server component, server
+  action or route handler that reads or changes app data calls
+  `requireUser()` from `src/lib/auth/dal.ts` first. It uses `getClaims()`,
+  which validates the JWT. Never use `getSession()` for authorisation.
+- With Cache Components on, reading the session (cookies) must happen inside
+  a `<Suspense>` boundary, not at the top level of a layout. See
+  `src/components/auth/user-menu.tsx` and the Next.js guide
+  `authentication-with-cache-components.md`.
+- Post-login redirects go through `getSafeRedirectPath()` (same-origin paths only).
+
 ## Security requirements
 
 These apply from the first line of code that touches data or secrets.
@@ -116,12 +150,14 @@ These apply from the first line of code that touches data or secrets.
   `import "server-only"`.
 - **AI calls are server-side only.** The browser never calls the Anthropic API
   directly.
-- **Supabase RLS on every table.** Enable RLS when a table is created and add
-  explicit policies. Never rely on client-side checks for authorisation. The
+- **Supabase RLS on every table.** Enable RLS in the migration that creates
+  the table and add explicit policies (see `supabase/README.md`). Never rely on client-side checks for authorisation. The
   service-role key is never used in code that handles a user's request unless
   it is unavoidable and documented.
-- **Environment files** (`.env*`) are git-ignored. Keep a committed
-  `.env.example` with variable names only, no values, once variables exist.
+- **Environment files** (`.env*`) are git-ignored. `.env.example` is committed
+  with variable names only, never values. Only `NEXT_PUBLIC_SUPABASE_URL` and
+  `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` may be public. Any future secret key
+  has no `NEXT_PUBLIC_` prefix and is read only in `server-only` modules.
 - **Validate input** at every server boundary (route handlers, server actions).
 
 ## Domain rules (non-negotiable)

@@ -5,20 +5,33 @@ Fitness**. It will bring campaign planning, AI-assisted creative, the coach
 registry, the asset library, approvals and advertising performance into one
 place.
 
-> **Status: Build 01 (foundation).** The app shell and navigation are in
-> place, and every section is a placeholder. No data, authentication, AI or
-> third-party integrations yet.
+> **Status: Build 02.** The app shell, Supabase connection and sign-in are in
+> place. Every section is still a placeholder. No AI or third-party
+> integrations yet.
 
 ## Getting started
 
-Requirements: Node.js 20.9 or later, and npm.
+Requirements: Node.js 20.9 or later, npm, and access to the MOVE Creative
+Studio Supabase project.
 
 ```bash
 npm install
+cp .env.example .env.local   # then fill in the two Supabase values
 npm run dev
 ```
 
-Open <http://localhost:3000>. It redirects to `/dashboard`.
+Where to find the values, in the Supabase Dashboard for the project:
+
+- `NEXT_PUBLIC_SUPABASE_URL`: Project Settings → Data API → Project URL
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`: Project Settings → API Keys →
+  Publishable key (the legacy `anon` key also works)
+
+Never use the secret / `service_role` key in this file.
+
+Open <http://localhost:3000>. You'll be sent to `/login`. Accounts are
+created by an administrator in Supabase (Authentication → Users). Database
+migrations and how to apply them are described in
+[`supabase/README.md`](supabase/README.md).
 
 ## Scripts
 
@@ -34,8 +47,9 @@ Open <http://localhost:3000>. It redirects to `/dashboard`.
 
 - [Next.js 16](https://nextjs.org) (App Router) and TypeScript
 - [Tailwind CSS v4](https://tailwindcss.com)
-- Planned: Supabase, Anthropic Claude API, Vercel, object storage (to be
-  evaluated), Canva Connect, Meta Marketing API (read-only)
+- [Supabase](https://supabase.com) (Postgres, Auth, Row Level Security)
+- Planned: Anthropic Claude API, Vercel, object storage (to be evaluated),
+  Canva Connect, Meta Marketing API (read-only)
 
 ## Sections
 

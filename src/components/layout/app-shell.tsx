@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+
+import { UserMenu, UserMenuFallback } from "@/components/auth/user-menu";
 
 import { BrandMark } from "./brand-mark";
 import { MobileNav, SidebarNav } from "./sidebar-nav";
@@ -24,12 +26,21 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex-1 overflow-y-auto">
           <SidebarNav />
         </div>
-        <p className="px-3 pt-6 text-xs text-sidebar-muted">MOVE Private Fitness · Internal</p>
+        <div className="border-t border-sidebar-active px-3 pt-5">
+          <Suspense fallback={<UserMenuFallback />}>
+            <UserMenu />
+          </Suspense>
+        </div>
       </aside>
 
       <header className="bg-sidebar px-4 pt-4 lg:hidden">
-        <div className="pb-4">
+        <div className="flex items-center justify-between gap-4 pb-4">
           <BrandMark />
+          <div className="max-w-[60%] min-w-0">
+            <Suspense fallback={<UserMenuFallback />}>
+              <UserMenu />
+            </Suspense>
+          </div>
         </div>
         <MobileNav />
       </header>
