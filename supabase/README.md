@@ -8,6 +8,8 @@ the source of truth for **schema**.
 supabase/
   config.jsonc   Supabase CLI config (local development stack only)
   migrations/    Timestamped SQL migrations, applied in order
+  checks/        Read-only verification queries; run in the SQL Editor,
+                 every row should return ok = true
 ```
 
 ## Rules
@@ -23,6 +25,11 @@ supabase/
 - `security definer` functions pin `search_path = ''`, schema-qualify every
   reference, and revoke `execute` from `public`, `anon` and `authenticated`
   unless they are deliberately part of the API.
+- Start every new table from `revoke all … from anon, authenticated`, then
+  grant only what its policies allow. Supabase's defaults also hand out
+  `REFERENCES` and `TRIGGER`, which the app never needs.
+- History and audit tables are append-only and written by triggers, never by
+  app code.
 - Never commit database passwords, access tokens or secret keys.
 
 ## Applying migrations to the hosted project

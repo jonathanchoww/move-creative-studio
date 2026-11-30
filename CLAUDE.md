@@ -31,7 +31,8 @@ current milestone.
 | ----- | ----- | ------ |
 | 01 | Application foundation: Next.js, Tailwind, app shell, sidebar, placeholder pages, conventions | Done |
 | 02 | Supabase connection, email/password auth, route protection, migrations, `profiles` table with RLS | Done |
-| Later | Coach registry, asset library, AI, approvals, Canva, Meta | Not started |
+| 03 | Core data architecture: locations, coaches, coach status history, assets metadata, activity log (no UI) | Done |
+| Later | Coach registry UI, asset library and uploads, roles/admin writes, AI, approvals, Canva, Meta | Not started |
 
 Update this table when a milestone lands.
 
@@ -91,6 +92,7 @@ src/
 supabase/
   config.jsonc            Supabase CLI config (local stack only)
   migrations/             SQL migrations, including RLS policies
+  checks/                 Read-only verification queries for the live project
 ```
 
 Add these folders when a milestone first needs them, not before:
@@ -162,11 +164,38 @@ These apply from the first line of code that touches data or secrets.
   has no `NEXT_PUBLIC_` prefix and is read only in `server-only` modules.
 - **Validate input** at every server boundary (route handlers, server actions).
 
+## Data model
+
+Defined in `supabase/migrations/`. Summary:
+
+| Table | Notes |
+| ----- | ----- |
+| `profiles` | One per auth user, created by trigger. Users read only their own row. |
+| `locations` | MOVE branches. `country_code` is ISO 3166-1 alpha-2 (`MY`, `TH`). Name unique per country. |
+| `coaches` | **Authoritative coach registry.** `status` is `active` or `inactive`. |
+| `coach_locations` | Many-to-many: coaches can work at several locations. |
+| `coach_status_history` | Append-only, written by trigger on every coach create/status change. `coach_was_active(coach_id, at)` answers point-in-time eligibility. |
+| `assets` | Metadata only (`storage_path` reference, no uploads yet). `status`: `draft`, `approved`, `archived`. |
+| `activity_log` | Append-only audit trail written by triggers on the tables above. Not exposed through the API. |
+
+- **Deactivate or archive, never delete.** Foreign keys block deleting coaches
+  and linked locations; history must survive.
+- **Access today:** signed-in users can read the registry and asset tables;
+  nobody can write through the API. Data is edited in the Supabase dashboard
+  until a roles/admin milestone adds controlled writes.
+- **Audit and history are enforced by the database**, not app code. New
+  tables that matter for auditing get the `log_activity` trigger. Never log
+  secrets, tokens or auth data.
+- Every new table: RLS on, `revoke all` from `anon` and `authenticated`, then
+  grant only what its policies allow. Verify with a query like
+  `supabase/checks/verify_build03.sql`.
+
 ## Domain rules (non-negotiable)
 
 - **AI must never invent MOVE coaches** or use unapproved coach photographs.
 - **Coach eligibility is checked in code against database records**: active
-  status and approved photography. Prompt instructions alone are not enough.
+  status in `coaches` (point-in-time via `coach_status_history`) and, later,
+  approved photography. Prompt instructions alone are not enough.
   AI output that names or shows a coach is validated against the registry
   before anyone sees it.
 - **Meta integration is read-only** until a later milestone says otherwise.
