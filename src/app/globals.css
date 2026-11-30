@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Use these through Tailwind utilities
+ * (bg-canvas, text-ink, border-line, bg-sidebar, text-accent…)
+ * instead of raw hex values in components.
+ * Placeholder palette until MOVE brand guidelines are supplied.
+ */
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  /* Content area */
+  --color-canvas: #f6f5f2;
+  --color-surface: #ffffff;
+  --color-line: #e7e4de;
+  --color-ink: #17171a;
+  --color-ink-soft: #3a3a40;
+  --color-ink-muted: #6b6b73;
+
+  /* Sidebar */
+  --color-sidebar: #111113;
+  --color-sidebar-hover: #1b1b1e;
+  --color-sidebar-active: #232327;
+  --color-sidebar-strong: #f5f4f1;
+  --color-sidebar-text: #b4b3b8;
+  --color-sidebar-muted: #7d7c83;
+
+  /* Accent */
+  --color-accent: #b08440;
+  --color-accent-soft: #f3ebdd;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+}
