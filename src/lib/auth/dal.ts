@@ -1,7 +1,6 @@
 import "server-only";
 
 import { redirect } from "next/navigation";
-import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,9 +23,15 @@ export type CurrentUser = {
  * Returns the verified signed-in user, or null.
  * `getClaims()` validates the JWT signature, unlike `getSession()`, which
  * trusts the cookie as-is and must not be used for authorisation.
- * Memoised for the duration of a single request.
+ *
+ * `use cache: private` is required with Cache Components: the check reads
+ * cookies and compares the token expiry with the current time. The result
+ * is never stored in a shared server cache; in production it is only
+ * de-duplicated within one request (see Next.js `use-cache-private.md`).
  */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+export async function getCurrentUser(): Promise<CurrentUser | null> {
+  "use cache: private";
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
 
@@ -34,7 +39,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
   const { sub, email } = data.claims;
   return { id: sub, email: typeof email === "string" ? email : null };
-});
+}
 
 /** Returns the verified user, or redirects to the login page. */
 export async function requireUser(): Promise<CurrentUser> {

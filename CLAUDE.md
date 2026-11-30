@@ -151,7 +151,9 @@ These apply from the first line of code that touches data or secrets.
 - **AI calls are server-side only.** The browser never calls the Anthropic API
   directly.
 - **Supabase RLS on every table.** Enable RLS in the migration that creates
-  the table and add explicit policies (see `supabase/README.md`). Never rely on client-side checks for authorisation. The
+  the table and add explicit policies (see `supabase/README.md`).
+  Also `grant` the matching table privileges to `authenticated`
+  explicitly: this project does not grant them by default. Never rely on client-side checks for authorisation. The
   service-role key is never used in code that handles a user's request unless
   it is unavoidable and documented.
 - **Environment files** (`.env*`) are git-ignored. `.env.example` is committed

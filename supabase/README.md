@@ -16,6 +16,10 @@ supabase/
   has already been applied to the hosted project; add a new one.
 - Every table enables Row Level Security in the same migration that creates
   it, with explicit policies. Never disable RLS as a workaround.
+- Grant table privileges explicitly (e.g. `grant select on table … to
+  authenticated`). This project does not grant them to the API roles by
+  default, and a policy without the matching grant still returns
+  "permission denied". Grant only the operations the policies allow.
 - `security definer` functions pin `search_path = ''`, schema-qualify every
   reference, and revoke `execute` from `public`, `anon` and `authenticated`
   unless they are deliberately part of the API.

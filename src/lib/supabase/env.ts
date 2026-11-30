@@ -9,8 +9,8 @@
  * the client bundle.
  */
 export function getSupabasePublicEnv() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 
   if (!url || !publishableKey) {
     throw new Error(
@@ -19,5 +19,12 @@ export function getSupabasePublicEnv() {
     );
   }
 
-  return { url, publishableKey };
+  if (!/^https?:\/\/[^/]+\/?$/.test(url)) {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL must be the project URL only, e.g. " +
+        "https://<project-ref>.supabase.co, with no path such as /rest/v1/.",
+    );
+  }
+
+  return { url: url.replace(/\/$/, ""), publishableKey };
 }
