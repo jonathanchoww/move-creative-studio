@@ -76,10 +76,13 @@ checks as (
          (select count(*) from pg_indexes i where i.schemaname = 'public' and i.tablename in (select name from t)) = 20,
          (select count(*)::text from pg_indexes i where i.schemaname = 'public' and i.tablename in (select name from t))
   union all
-  select 'profiles security unchanged',
+  select 'profiles: RLS on, authenticated SELECT only, anon nothing',
          (select relrowsecurity from pg_class where oid = 'public.profiles'::regclass)
-         and has_table_privilege('authenticated', 'public.profiles', 'select')
-         and not has_table_privilege('authenticated', 'public.profiles', 'insert,update,delete')
-         and not has_table_privilege('anon', 'public.profiles', 'select'), ''
+         and coalesce((select string_agg(privilege_type, ',' order by privilege_type) from information_schema.role_table_grants g
+                       where g.table_schema = 'public' and g.table_name = 'profiles' and g.grantee = 'authenticated'), '') = 'SELECT'
+         and not exists (select 1 from information_schema.role_table_grants g
+                         where g.table_schema = 'public' and g.table_name = 'profiles' and g.grantee = 'anon'),
+         coalesce((select string_agg(privilege_type, ',' order by privilege_type) from information_schema.role_table_grants g
+                   where g.table_schema = 'public' and g.table_name = 'profiles' and g.grantee = 'authenticated'), 'none')
 )
 select check_name, ok, detail from checks order by ok, check_name;
