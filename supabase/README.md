@@ -10,6 +10,8 @@ supabase/
   migrations/    Timestamped SQL migrations, applied in order
   checks/        Read-only verification queries; run in the SQL Editor,
                  every row should return ok = true
+  admin/         Hand-run admin procedures (e.g. promote_to_admin.sql)
+  tests/         Local PGlite tests for the migrations (see tests/README.md)
 ```
 
 ## Rules

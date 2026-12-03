@@ -32,7 +32,8 @@ current milestone.
 | 01 | Application foundation: Next.js, Tailwind, app shell, sidebar, placeholder pages, conventions | Done |
 | 02 | Supabase connection, email/password auth, route protection, migrations, `profiles` table with RLS | Done |
 | 03 | Core data architecture: locations, coaches, coach status history, assets metadata, activity log (no UI) | Done |
-| Later | Coach registry UI, asset library and uploads, roles/admin writes, AI, approvals, Canva, Meta | Not started |
+| 04 | Roles (admin/member) and coach registry data layer: admin-only writes, admin-only notes and status reasons, `set_coach_status()`, AI-safe view. Migration `20261203090000` applied and verified live (21/21). | Done (database only) |
+| Later | Coach registry UI (list, detail, admin edit), asset library and uploads, website directory sync, AI, approvals, Canva, Meta | Not started |
 
 Update this table when a milestone lands.
 
@@ -91,8 +92,11 @@ src/
   proxy.ts                Refreshes the session and redirects signed-out users
 supabase/
   config.jsonc            Supabase CLI config (local stack only)
-  migrations/             SQL migrations, including RLS policies
+  migrations/             SQL migrations, including RLS policies and self-checks
   checks/                 Read-only verification queries for the live project
+                          (verify_build04.sql is the current full check)
+  admin/                  Hand-run admin procedures (promote_to_admin.sql)
+  tests/                  PGlite database tests for the migrations (see README)
 ```
 
 Add these folders when a milestone first needs them, not before:
@@ -141,6 +145,34 @@ Add these folders when a milestone first needs them, not before:
   `authentication-with-cache-components.md`.
 - Post-login redirects go through `getSafeRedirectPath()` (same-origin paths only).
 
+## Roles and permissions
+
+- **Two roles**, stored in `profiles.role`: `admin` and `member` (default).
+  Both sign in as the same Postgres role, `authenticated`; the difference is
+  enforced by RLS through `public.is_admin()`.
+- **Changing a role** is only possible in the Supabase SQL Editor, using
+  `supabase/admin/promote_to_admin.sql` (matches exactly one profile by
+  email, refuses otherwise). Signed-in users have SELECT only on `profiles`,
+  so nobody can promote themselves. Role changes are recorded in
+  `activity_log`. Roles take effect on the user's next request.
+- **How admin rights are enforced, in layers:**
+  1. Table privileges: `authenticated` may write only specific columns
+     (column-level grants). `id`, `created_at` and `updated_at` are never
+     writable, and nobody can delete coaches or locations.
+  2. RLS: every write policy, and every policy on staff-only tables,
+     requires `(select public.is_admin())`. A member calling the API
+     directly is rejected by the database.
+  3. Server code: server actions must call `requireUser()` and check the
+     user is an admin before writing, for clear errors. This is a
+     convenience; RLS is the security boundary.
+- **What members can see:** the registry (locations, coaches, coach
+  locations, status history without reasons), assets metadata, their own
+  profile, and `coach_creative_profiles`. Never internal notes, status
+  reasons or `activity_log`.
+- **Column privileges cannot separate admins from members** (same Postgres
+  role). Data that only admins may read goes in its own table whose RLS
+  policies require `is_admin()`, never in a column of a member-readable table.
+
 ## Security requirements
 
 These apply from the first line of code that touches data or secrets.
@@ -170,25 +202,42 @@ Defined in `supabase/migrations/`. Summary:
 
 | Table | Notes |
 | ----- | ----- |
-| `profiles` | One per auth user, created by trigger. Users read only their own row. |
-| `locations` | MOVE branches. `country_code` is ISO 3166-1 alpha-2 (`MY`, `TH`). Name unique per country. |
-| `coaches` | **Authoritative coach registry.** `status` is `active` or `inactive`. |
-| `coach_locations` | Many-to-many: coaches can work at several locations. |
-| `coach_status_history` | Append-only, written by trigger on every coach create/status change. `coach_was_active(coach_id, at)` answers point-in-time eligibility. |
-| `assets` | Metadata only (`storage_path` reference, no uploads yet). `status`: `draft`, `approved`, `archived`. |
-| `activity_log` | Append-only audit trail written by triggers on the tables above. Not exposed through the API. |
+| Table / object | Who can read | Who can write | Notes |
+| -------------- | ------------ | ------------- | ----- |
+| `profiles` | own row | nobody (SQL Editor only) | One per auth user, created by trigger. `role`: `admin` / `member`. |
+| `locations` | all signed-in | admins: insert, update (no delete) | MOVE branches. `country_code` is ISO 3166-1 alpha-2 (`MY`, `TH`, `SG`…). Name unique per country. |
+| `coaches` | all signed-in | admins: insert, update (no delete) | **Authoritative coach registry.** `full_name`, `display_name`, `job_title`, `bio`, `status` (`active`/`inactive`), `joined_on`, `deactivated_on`. No staff-only columns. |
+| `coach_locations` | all signed-in | admins: add, remove | Many-to-many coach ↔ location. |
+| `coach_status_history` | all signed-in | trigger only | Append-only; one row per create/status change, with who and when. `coach_was_active(coach_id, at)` answers point-in-time eligibility. |
+| `coach_status_change_reasons` | **admins only** | trigger only | Optional reason per history row. Append-only; cannot be edited or deleted. |
+| `coach_internal_notes` | **admins only** | admins: add, edit, remove | One row per coach. Never sent to AI. |
+| `assets` | all signed-in | nobody yet | Metadata only (`storage_path` reference, no uploads). `status`: `draft`, `approved`, `archived`. |
+| `activity_log` | nobody via API | triggers only | Append-only audit trail. |
+| `coach_creative_profiles` (view) | all signed-in | n/a | **AI-safe** registry, described below. |
 
 - **Deactivate or archive, never delete.** Foreign keys block deleting coaches
   and linked locations; history must survive.
-- **Access today:** signed-in users can read the registry and asset tables;
-  nobody can write through the API. Data is edited in the Supabase dashboard
-  until a roles/admin milestone adds controlled writes.
-- **Audit and history are enforced by the database**, not app code. New
-  tables that matter for auditing get the `log_activity` trigger. Never log
-  secrets, tokens or auth data.
-- Every new table: RLS on, `revoke all` from `anon` and `authenticated`, then
-  grant only what its policies allow. Verify with a query like
-  `supabase/checks/verify_build03.sql`.
+- **Changing a coach's status:** use `public.set_coach_status(coach_id,
+  status, reason, deactivation_date)`. It runs as the caller (SECURITY
+  INVOKER), so RLS applies and only admins succeed. The optional reason is
+  handed to the status-history trigger for that one change only (a
+  transaction-local setting the trigger consumes), so a reason is never
+  reused for a later change. `deactivated_on` defaults to today when a coach
+  becomes inactive and is cleared on reactivation. Updating `coaches.status`
+  directly also works but records no reason.
+- **Audit and history are enforced by the database**, not app code:
+  `log_activity()` on locations, coaches, coach_locations, assets and role
+  changes records changed columns. **`log_activity()` copies row contents,
+  so it must never be attached to a table holding sensitive text.** Internal
+  notes use `log_coach_internal_notes_activity()`, which records only who,
+  when, which coach and `added` / `edited` / `removed`, never the note text.
+  Never log secrets, tokens or auth data.
+- **`coach_creative_profiles`** is a `security_invoker` view: active coaches
+  only, columns `id, full_name, display_name, job_title, bio,
+  location_names` (active locations only). Because it runs with the caller's
+  privileges, the RLS on `coaches`, `coach_locations` and `locations` still
+  applies; it exposes nothing the caller could not read directly, and it is
+  read-only.
 
 ## Domain rules (non-negotiable)
 
@@ -198,11 +247,52 @@ Defined in `supabase/migrations/`. Summary:
   approved photography. Prompt instructions alone are not enough.
   AI output that names or shows a coach is validated against the registry
   before anyone sees it.
+- **AI reads coaches only from `coach_creative_profiles`**, never from
+  `coaches`, `coach_internal_notes` or `coach_status_change_reasons`. Internal
+  notes and status reasons are never part of AI context.
+- **Coach photographs** may be used by AI only when their asset is approved
+  for marketing use (enforced in the data layer when photos are added, never
+  in prompts).
 - **Meta integration is read-only** until a later milestone says otherwise.
 - **Any live advertising change requires explicit human approval**, recorded
   in the approval history.
 - **Keep version history** for creatives and approvals. Never overwrite or
   hard-delete a past version or decision.
+
+## Database migrations
+
+- **Never edit a migration after it has been applied** to the hosted project.
+  Fix forward with a new migration. Build 04's applied file is
+  `20261203090000_roles_and_coach_registry.sql` (SHA-256 `407b31c4…edfa`).
+- Migrations are applied in the Supabase SQL Editor (the CLI does not know
+  about them; see `supabase/README.md` before switching to `db push`). The
+  editor runs a file as one transaction; a migration must contain nothing
+  that cannot run in a transaction.
+- **Every migration establishes its security state itself** instead of
+  trusting earlier grants: reset privileges (`revoke all` from `public`,
+  `anon`, `authenticated`, table- and column-level, and on functions), grant
+  exactly what is intended, then **self-check and abort** on any difference.
+  Build 04's self-checks are the template:
+  - effective privileges via `has_table_privilege` / `has_column_privilege` /
+    `has_function_privilege` (includes PUBLIC and inherited memberships),
+    compared in both directions;
+  - the **exact** RLS policy set (names, command, PERMISSIVE, roles,
+    `USING` / `WITH CHECK` compared against reference policies rendered with
+    an empty `search_path`); any extra policy aborts;
+  - SECURITY DEFINER functions: expected set only (compared by OID), owned by
+    the table owner, `search_path = ''`.
+  When a migration adds a table, policy or function, update these lists
+  and `supabase/checks/verify_build04.sql` (or its successor) together.
+- **SECURITY DEFINER** only when a function must act beyond the caller's
+  rights (triggers, `is_admin()`); always `set search_path = ''` with fully
+  qualified names, and revoke EXECUTE from API roles unless it is part of the
+  API. Functions callers use to change data (`set_coach_status`) are
+  SECURITY INVOKER so RLS applies.
+- **Supabase default privileges** auto-grant new tables, views and functions
+  in `public` to API roles; the reset step must cover every new object.
+- **Test before applying:** run `supabase/tests/` (PGlite, Postgres 17) for
+  the new migration plus the earlier regression suites; after applying, run
+  the matching `supabase/checks/` query in the SQL Editor.
 
 ## Development approach
 

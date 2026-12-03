@@ -1,0 +1,15 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync, readdirSync } from "node:fs";
+const db = new PGlite(); const dir = process.argv[2];
+await db.exec(`create role anon nologin; create role authenticated nologin; grant usage on schema public to anon, authenticated; create schema auth;
+ create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
+ create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+ insert into auth.users (id, email) values (gen_random_uuid(), 'a@example.test');`);
+for (const f of readdirSync(dir).filter(f=>f.endsWith('.sql')).sort()) await db.exec(readFileSync(`${dir}/${f}`,'utf8'));
+await db.exec(readFileSync(process.argv[4],'utf8').replace("'REPLACE_WITH_EMAIL';", "'a@example.test';"));
+await db.exec(`insert into public.coaches (full_name) values ('A'); insert into public.coaches (full_name, status) values ('B', 'inactive');`);
+const results = await db.exec(readFileSync(process.argv[3], 'utf8'));
+const r = results[results.length - 1];
+const bad = r.rows.filter(x => !x.ok);
+console.log(`${r.rows.length} rows: ${r.rows.length - bad.length} ok, ${bad.length} bad`);
+for (const x of bad) console.log('BAD', x.check_name, x.detail);
